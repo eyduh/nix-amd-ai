@@ -444,6 +444,10 @@ stdenv.mkDerivation (finalAttrs: {
   #   - thread-safe-localtime: localtime_r in chat-template.hpp.
   #   - qwen3-5-omni-prefill-cancel: stop a Qwen3.5 Omni prefill mid-token when
   #     a cancel is detected.
+  #   - cancel-request-id: a random request id per request instead of a
+  #     guessable req_<counter> fallback, so a client can't cancel another's
+  #     request via POST /api/cancel. Also skips claiming the target's
+  #     request_id on the cancel request itself.
   #   - use-system-codecs: link libjpeg-turbo/libwebp/opus/ogg/vorbis from
   #     nixpkgs instead of building pinned tarballs.
   # A bump that breaks any patch fails the build rather than silently losing it.
@@ -453,6 +457,7 @@ stdenv.mkDerivation (finalAttrs: {
     ./patches/lm-config-throw.patch
     ./patches/thread-safe-localtime.patch
     ./patches/qwen3-5-omni-prefill-cancel.patch
+    ./patches/cancel-request-id.patch
     ./patches/use-system-codecs.patch
   ];
 

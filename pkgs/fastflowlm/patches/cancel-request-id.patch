@@ -1,0 +1,52 @@
+diff --git a/src/server/server.cpp b/src/server/server.cpp
+index 3942931..4411620 100644
+--- a/src/server/server.cpp
++++ b/src/server/server.cpp
+@@ -23,6 +23,8 @@
+ #include <cinttypes>
+ #include <cstdio>
+ #include <random>
++#include <cstdlib>
++#include <sys/random.h>
+ 
+ namespace {
+ /// Populate a non-streaming HTTP error response in the target protocol's wire shape.
+@@ -58,6 +60,19 @@ std::array<char, 33> new_http_request_id() {
+     std::snprintf(id.data(), id.size(), "%016" PRIx64 "%016" PRIx64, hi, lo);
+     return id;
+ }
++
++// A guessable default id would let any client cancel another's request via
++// POST /api/cancel. getrandom(2) for <= 256 bytes never returns short once
++// the pool is initialised (it blocks until then), so a failure is fatal
++// rather than a reason to fall back to a guessable id.
++static std::string random_request_id() {
++    unsigned char bytes[16];
++    if (getrandom(bytes, sizeof bytes, 0) != static_cast<ssize_t>(sizeof bytes)) std::abort();
++    static const char hex[] = "0123456789abcdef";
++    std::string id = "req_";
++    for (unsigned char b : bytes) { id += hex[b >> 4]; id += hex[b & 0xf]; }
++    return id;
++}
+ } // namespace
+ 
+ 
+@@ -976,14 +991,15 @@ bool WebServer::handle_request(http::request<http::string_body>& req,
+             return;
+         }
+ 
++        // /api/cancel's request_id names the request to cancel, not this one.
+         std::string request_id;
+         const auto& tracking = session->chat_request.parsed ? session->chat_request.body : request_json;
+-        if (tracking.is_object() && tracking.contains("request_id") && tracking["request_id"].is_string()) {
++        if (path != "/api/cancel" && tracking.is_object() && tracking.contains("request_id") &&
++            tracking["request_id"].is_string()) {
+             request_id = tracking["request_id"].get<std::string>();
+         }
+         else {
+-            static std::atomic<int> counter{ 0 };
+-            request_id = "req_" + std::to_string(counter.fetch_add(1));
++            request_id = random_request_id();
+         }
+ 
+         register_active_request(request_id, cancellation_token);
