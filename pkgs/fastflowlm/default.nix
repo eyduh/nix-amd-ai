@@ -27,7 +27,7 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "fastflowlm";
-  version = "1.0.14";
+  version = "1.0.16";
 
   __structuredAttrs = true;
   strictDeps = true;
@@ -36,7 +36,7 @@ stdenv.mkDerivation (finalAttrs: {
     owner = "ROCm";
     repo = "FastFlowLM";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-Tr07spJwrazpKkGId2/ARInaNGGvfWk8U0mFIk/6amU=";
+    hash = "sha256-znc+oGvvZkc+S94l0hjj6tSo0dOFDqnVF6lL5jHMA0I=";
     # third_party/tokenizers-cpp is built below; third_party/xgrammar's
     # sources are compiled straight into flm.
     fetchSubmodules = true;
@@ -430,67 +430,29 @@ stdenv.mkDerivation (finalAttrs: {
   # leak when a streaming client disconnects and replaced
   # connection-slot-release.patch (#194); it also answers an unknown model on
   # /v1/chat/completions and /v1/completions itself (see model-identity.patch).
-  # v1.0.13 hardens the server itself: http_guard.hpp refuses foreign
-  # browser origins and checks the required fields of /api/show,
-  # /api/generate, /api/chat and the embeddings routes (400 instead of
-  # undefined behavior), every error body goes through dump_error_body(),
-  # handler exceptions never escape into the I/O threads, a malformed JSON
-  # body is a 400, a failed prefill on /v1 answers an error, and a connection
-  # over the limit gets a 503 (ROCm/FastFlowLM#1003, #1014). It also moves
-  # the embedding model behind a per-request handler that honours `model` and
-  # `task` (#1005), and puts the chat engine behind flm::frontend. The series
-  # is rebased onto those: request-validation.patch is dropped as merged,
-  # embed-task-prompt.patch shrinks to the REST-field mapping (upstream reads
-  # only `task`, so prompt_name and task_type are folded onto it in
-  # handle_embeddings), model-identity drops its embeddings part,
-  # ps-loaded-models lists the per-request embedding tag (published for
-  # /api/ps by ps-serving-snapshot, since handle_embeddings holds
-  # embedding_mutex across a download), no-exception-text also covers
-  # Qwen2-VL's chat-template error text, cancel-client-disconnect keeps only
-  # the non-streaming /v1/completions prefill-cancel {} body of its
-  # /v1/completions hunks,
-  # cancel-queued-request parses the body at accept time with upstream's own
-  # 400 for bad JSON, and the patches that used safe_dump() call
-  # dump_error_body().
-  # v1.0.14 reworked the served error and chat paths: a failure is a chat_error
-  # value that each protocol writes in its own shape (chat_core.hpp,
-  # protocol_openai_chat.hpp), /v1/chat/completions runs on one shared
-  # run_chat_turn core, and model selection goes through resolve_model_load()
-  # (ROCm/FastFlowLM#1062, #1078, #1106). The series is rebased onto that:
-  # model-list-download-check.patch is dropped as merged, ps-serving-snapshot
-  # keeps the embedding tag and the unlocked-engine-pointer fix, no-exception-
-  # text now fixes upstream's exception_error for /v1/chat/completions instead
-  # of the per-handler catches upstream removed and also covers the new
-  # /v1/audio/transcriptions multipart catch, cancel-keep-early drops the reset
-  # in run_chat_turn's
-  # streaming arm, and cancel-queued-request-skip-load answers its
-  # /v1/chat/completions cancel through the sink.
+  # The series below is rebased onto v1.0.16. Upstream absorbed most earlier
+  # patches (request-validation, model-list-download-check, the per-handler
+  # cancel-* rework, and the error/chat paths), so the survivors are:
+  #   - embed-task-prompt: fold prompt_name/task_type onto `task` in
+  #     handle_embeddings (upstream reads only `task`).
+  #   - accept-error-backoff: retry accept() on EMFILE/ENFILE so a burst of
+  #     connections doesn't drop the listener.
+  #   - lm-config-throw: graceful degradation. A missing optional embed or
+  #     ASR model's config.json throws instead of exit(1)/exit(EXIT_FAILURE);
+  #     the constructor and ensure_asr_model_loaded catch it and keep serving
+  #     with the default model.
+  #   - thread-safe-localtime: localtime_r in chat-template.hpp.
+  #   - qwen3-5-omni-prefill-cancel: stop a Qwen3.5 Omni prefill mid-token when
+  #     a cancel is detected.
+  #   - use-system-codecs: link libjpeg-turbo/libwebp/opus/ogg/vorbis from
+  #     nixpkgs instead of building pinned tarballs.
   # A bump that breaks any patch fails the build rather than silently losing it.
   patches = [
-    ./patches/server-error-handling.patch
-    ./patches/model-identity.patch
-    ./patches/no-exception-text.patch
     ./patches/embed-task-prompt.patch
-    ./patches/ps-loaded-models.patch
-    ./patches/chat-decode-fault.patch
-    ./patches/stream-chat-generate.patch
-    ./patches/ps-serving-snapshot.patch
-    ./patches/accept-loop-rearm.patch
-    ./patches/cancel-client-disconnect.patch
-    ./patches/cancel-keep-early.patch
-    ./patches/qwen3-5-omni-prefill-cancel.patch
     ./patches/accept-error-backoff.patch
-    ./patches/model-list-entry-validation.patch
-    ./patches/cancel-request-id.patch
-    ./patches/stream-error-body.patch
-    ./patches/thread-safe-localtime.patch
-    ./patches/cancel-queued-request.patch
     ./patches/lm-config-throw.patch
-    ./patches/cancel-chat-nonstream.patch
-    ./patches/cancel-queued-request-skip-load.patch
-    # Link libjpeg-turbo, libwebp's decoder, opus, ogg and vorbis from
-    # nixpkgs instead of downloading and building pinned tarballs through
-    # ExternalProject.
+    ./patches/thread-safe-localtime.patch
+    ./patches/qwen3-5-omni-prefill-cancel.patch
     ./patches/use-system-codecs.patch
   ];
 
